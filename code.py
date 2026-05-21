@@ -1,25 +1,6 @@
 #!/usr/bin/env python
 # coding: utf-8
 
-# In[1]:
-
-
-"""
-Group Members: Yelena Angelica Tiona, Xinyuan Li, Alanna Liu,
-Tzu-Fang Feng, ChenYang Wu
-Student IDs: 1649085, 1792587, 1743106, 1732158, 1824643
-Dataset: Bank Marketing
-Extension: Extension: A feature selection and customer segmentation pipeline
-for bank marketing campaigns.
-    Numeric variables are filtered by correlation with target (≥0.10)
-    and multicollinearity (>0.80).
-    Categorical variables are filtered by Chi-square test (p≤0.05).
-    Backward selection (p≤0.05) identifies statistically significant features.
-    Customers are segmented into four tiers (High, Medium-High,
-    Medium-Low, Low) based on predicted probability percentiles,
-    with a CSV file generated for actionable campaign recommendations.
-"""
-
 # =============================================================================
 # PART 1 — Core Analysis
 # =============================================================================
