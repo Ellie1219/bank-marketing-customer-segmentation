@@ -12,7 +12,7 @@ The code is structured in two parts.
 - Detection and reporting of "unknown" string values across categorical columns
 - Subscription success rate analysis across four variables: job, marital, education, and housing
 - Two visualisations:
-  - Horizontal bar chart: success rate by job category
+  - Horizontal bar chart: success rate by job category ![Customer Segmentation](output/plot1.png)
   - Grouped bar chart: success rate by education level and housing loan status
 
 ### Part 2 — Feature Selection & Segmentation Pipeline
