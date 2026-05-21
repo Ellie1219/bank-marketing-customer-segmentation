@@ -23,6 +23,7 @@ The code is structured in two parts.
 
 **Step 2: Feature Selection (Training Data Only)**
 All selection decisions are made on the training set only, the test set is never seen during this process.
+
 Numeric features — two-stage filter:
 1. Pearson correlation with target: features with |r| < 0.10 are dropped
 2. Multicollinearity check: if two features have |r| > 0.80 with each other, the one with weaker target correlation is dropped
