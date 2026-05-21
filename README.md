@@ -71,4 +71,5 @@ The tiering system is also intentionally flexible. A manager can adjust which ti
 
 This replaces subjective judgment ("who should we call?") with a transparent, data-driven framework.
 
-**Note** Built as a school project for the Master of Business Analytics program of Melbourne Business School, 2026. This project was developed with AI-assisted code generation, reflecting modern analytics workflows where the ability to effectively prompt, evaluate, and validate AI-generated output is itself a core skill.
+### 🎓 Academic Context
+Built as a school project for the Master of Business Analytics program of Melbourne Business School, 2026. This project was developed with AI-assisted code generation, reflecting modern analytics workflows where the ability to effectively prompt, evaluate, and validate AI-generated output is itself a core skill.
