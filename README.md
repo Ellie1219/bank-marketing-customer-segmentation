@@ -44,6 +44,7 @@ Final features: "pdays", "cons.price.idx", "nr.employed", plus 16 one-hot encode
 | Precision | 0.6688 | 0.6345 | -0.0343 |
 | Recall | 0.2341 | 0.2419 | +0.0078 |
 | F1 | 0.3468 | 0.3503 | +0.0035 |
+
 The final model achieves nearly identical performance with 60% fewer features — a meaningful gain in simplicity, interpretability, and operational efficiency.
 
 **Note on class imbalance**: Balancing techniques (SMOTE, class weights, etc.) were deliberately not applied. The goal is to rank customers by their true likelihood of subscribing, which requires predicted probabilities to reflect real-world class prevalence (~11% yes). Artificially balancing the classes would inflate predicted probabilities and make it harder to distinguish high-potential from medium-potential customers when tiering.
