@@ -13,7 +13,7 @@ The code is structured in two parts.
 - Subscription success rate analysis across four variables: job, marital, education, and housing
 - Two visualisations:
   - Horizontal bar chart: success rate by job category ![Customer Segmentation](output/plot1.png)
-  - Grouped bar chart: success rate by education level and housing loan status
+  - Grouped bar chart: success rate by education level and housing loan status ![Customer Segmentation](output/plot2.png)
 
 ### Part 2 — Feature Selection & Segmentation Pipeline
 **Step 1: Data Cleaning & Train/Test Split**
