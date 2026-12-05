@@ -1,6 +1,7 @@
 data/*.csv
 output/customer_recommendations.csv
 output/analysis_report.txt
+output/test_scores.csv
 .DS_Store
 __pycache__/
 .ipynb_checkpoints/

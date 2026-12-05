@@ -1,83 +1,117 @@
-# Who should the bank call? Scoring customers for a term-deposit campaign
+# Who should the bank call? Targeting a term-deposit campaign
 
-A Python pipeline that predicts how likely each bank customer is to open a term deposit, then sorts customers into four call-priority tiers a marketing team can act on.
+An end-to-end analysis of a bank's phone campaign. It covers data quality and exploration (Python and SQL), a predictive model to rank customers, and a call plan that shows how many calls buy how many sign-ups and where to stop.
+
+## Summary
+
+A Portuguese bank phoned 41,188 customers to sell term deposits, and only 11% said yes. Using data the bank would have *before* each call:
+
+- **Calling the top 20% of a model-ranked list reaches 64% of all sign-ups.** Each sign-up takes 2.8 calls instead of 8.9, so the list is 3.2 times as productive as calling at random.
+- **Timing mattered as much as targeting.** When interest rates were above 2%, 5% of calls converted. When rates fell below 1%, 46% did.
+- **Extra calls to the same person lose value quickly.** Conversion drops from 13% on the first call to about 7.5% by the fifth.
+- **I chose logistic regression over gradient boosting.** Gradient boosting scored slightly higher on a random split (AUC 0.81 vs 0.80), but it fell to 0.64 when tested on later calls, while logistic regression held at 0.75.
+
+![Cumulative gains](output/figures/gains_curve.png)
 
 ## The business question
 
-A Portuguese bank ran phone campaigns to sell term deposits. Only about 11% of the people it called said yes, so most calls were wasted. The question:
+> With a limited call budget, who should be at the top of the call list, how deep should the bank go, and when should it stop calling the same person?
 
-> If the team can only make a limited number of calls, who should be at the top of the list, and how much better is that than calling at random?
+Data: [UCI Bank Marketing](https://archive.ics.uci.edu/dataset/222/bank+marketing) (`bank-additional-full.csv`). It has 41,188 contacts from May 2008 to November 2010, with customer details, campaign history and economic indicators.
 
-Data: the [UCI Bank Marketing dataset](https://archive.ics.uci.edu/dataset/222/bank+marketing), with 41,188 calls and 20 customer, campaign and economic fields.
+## How the analysis is organised
 
-## Results
+| Step | Notebook | What it does |
+|---|---|---|
+| 1 | [Data quality and exploration](notebooks/01_data_quality_and_eda.ipynb) | Audits unknowns, placeholder values and leakage; explores who says yes; profiles segments in SQL |
+| 2 | [Modelling](notebooks/02_modelling.ipynb) | Compares logistic regression and gradient boosting with 5-fold CV, a held-out test set and a time-based test; explains the drivers |
+| 3 | [Campaign strategy](notebooks/03_campaign_strategy.ipynb) | Turns scores into a call plan: gains curve, budget table, break-even stopping rule, recommendations |
+| | [`sql/segment_profile.sql`](sql/segment_profile.sql) | Segment conversion and lift by job × channel × previous outcome (DuckDB on the raw CSV) |
+| | [`feature_selection_pipeline.py`](feature_selection_pipeline.py) | Earlier statistical feature-selection pipeline (correlation and chi-square filters, then backward selection) that cuts 48 features to 19 |
 
-Tested on 7,961 customers the model had never seen:
+## 1. Data quality and exploration
 
-| Tier | Customers | Actually subscribed | Share of all subscribers | Calls per sale |
+Three things in the data would have misled a model:
+
+- **Call duration** correlates 0.41 with the outcome, but it's only known after the call. I **excluded** it, because using it would leak the answer.
+- **`pdays = 999`** means "never contacted before" (96% of rows), not 999 days. I turned it into a flag.
+- **Unknown values:** 21% of `default` is unknown, so I kept "unknown" as its own category. For job, marital status, housing and loan, unknowns are under 3% each, so I dropped those 1,385 rows.
+
+What drives a yes:
+
+| Signal | Subscription rate |
+|---|---|
+| Said yes to the previous campaign | 65% (1,373 customers) |
+| Reached on mobile vs landline | 15% vs 5% |
+| 1st call vs 5th call to the same person | 13% vs 7.5% |
+| Called when 3-month Euribor < 1% vs > 2% | 46% vs 5% |
+
+![Call fatigue](output/figures/call_fatigue.png)
+
+![Rate environment](output/figures/rate_environment.png)
+
+**Segment profile (SQL).** The [query](sql/segment_profile.sql) groups customers by job, channel and previous outcome, keeps segments with at least 200 customers, and ranks them by lift. Admin staff on mobile who said yes before convert at 67% (5.9× average). Landline customers with no previous contact convert at about 4% across most job types (0.34–0.40× average).
+
+## 2. Modelling
+
+Both models use the same 20 pre-call features and the same stratified 80/20 split.
+
+| Model | 5-fold CV AUC | Test AUC | Test avg precision | AUC on latest 20% of calls |
 |---|---|---|---|---|
-| High (top 10%) | 797 | **51%** | 45% | 2.0 |
-| Medium-High (next 15%) | 1,224 | 17% | 23% | 6.0 |
-| Medium-Low | 1,977 | 6% | 14% | 16.1 |
-| Low (bottom 50%) | 3,963 | 4% | 18% | 24.3 |
-| Everyone | 7,961 | 11% | 100% | 8.9 |
+| Logistic regression | 0.787 ± 0.011 | 0.802 | 0.466 | **0.752** |
+| Gradient boosting | 0.799 ± 0.012 | 0.812 | 0.487 | 0.643 |
 
-- **Calling only the top 10% reaches 45% of all subscribers** with a tenth of the calls. About one in two calls converts, compared with one in nine when calling everyone.
-- **Calling the top 25% reaches 68% of subscribers** with a quarter of the calls.
-- The model separates likely and unlikely customers reasonably well (test AUC 0.80).
+I judged the models on ranking (AUC and average precision), not accuracy. With 11% yes answers, predicting "no" for everyone is already 89% accurate.
 
-![Subscription rate by tier](output/customer_segmentation.png)
+The time-based test changed the decision. The data is in date order, and the subscription rate jumped from 6% in earlier calls to 31% in the latest ones. Gradient boosting learned patterns specific to the earlier period. **Logistic regression is nearly as good on a random split, much more robust over time, and easy to explain**, so it's the model behind the call plan.
 
-## What I'd recommend to the marketing team
+![Drivers](output/figures/drivers.png)
 
-- **Tight budget:** call the High tier only. Each sale takes about 2 calls instead of 9.
-- **Normal budget:** add Medium-High. That captures two-thirds of the likely sign-ups with a quarter of the call list.
-- **Don't cold-call the bottom half.** It produces 18% of sign-ups but takes 50% of the calls. Use cheaper channels such as email for these customers.
-- **Who converts:** students (31%) and retirees (25%) subscribe far more often than blue-collar customers (7%). So do people who said yes to an earlier campaign. These are good segments to tailor the call script to.
+The customer-level drivers a marketing team can act on are a previous yes, being retired or a student, and mobile contact (raise the odds); landline contact and a previous no (lower them). Month and economic indicators are in the model but left out of this chart, because they mainly capture *when* the call happened and move together.
 
-![Subscription rate by job](output/plot1.png)
+## 3. Campaign strategy
 
-## Approach
+Results on 7,961 test customers the model never saw:
 
-1. **Exploration and cleaning.** I audited the "unknown" values in every column and removed 1,385 rows with unknowns in job, marital status, housing or loan. I dropped call `duration` because it's only known *after* the call, so using it would leak the answer into the model.
-2. **Feature selection on training data only** (stratified 80/20 split):
-   - numeric features with weak correlation to the outcome (|r| < 0.10) were dropped, and so was the weaker feature of any highly correlated pair;
-   - categorical features were kept only if a chi-square test showed a real link to the outcome (p ≤ 0.05);
-   - backward selection on a logistic regression then cut the list from 48 to 19 features.
-3. **Model.** A logistic regression. With 19 features it performs almost the same as with all 48 (accuracy 0.899 vs 0.900, precision 0.63 vs 0.65), and it's much easier to explain to a marketing manager.
-4. **Tiers.** Customers are ranked by predicted probability and split at the 50th, 75th and 90th percentiles. I used percentiles rather than a fixed 0.5 cut-off because, with only 11% yes answers, almost nobody scores above 0.5.
-5. **Checking the tiers against what actually happened.** For each tier, I compared the prediction with the real outcome on the test set (the table above).
+| Call the top | Calls | Sign-ups | Share of all sign-ups | Conversion | Calls per sign-up |
+|---|---|---|---|---|---|
+| 10% | 796 | 406 | 45% | 51.0% | 2.0 |
+| 20% | 1,592 | 578 | 64% | 36.3% | 2.8 |
+| 30% | 2,388 | 652 | 73% | 27.3% | 3.7 |
+| 50% | 3,980 | 736 | 82% | 18.5% | 5.4 |
+| Everyone | 7,961 | 897 | 100% | 11.3% | 8.9 |
 
-## What was hard
+**Where to stop.** A call is worth making while *probability of a yes × value of a deposit > cost of a call*. The dataset has neither figure, so the notebook shows the stopping point for a range of cost-to-value ratios. For example, at 1:10 the bank would call the top 24% of the list and reach 68% of sign-ups. At 1:20 it would call 61% and reach 87%.
 
-- **Leakage.** The single strongest predictor in the raw data, call duration, can't be used: you don't know how long a call will last before you make it.
-- **Class imbalance.** I chose not to rebalance the classes (with SMOTE or class weights), so that predicted probabilities stay close to the real 11% rate. That keeps the ranking honest, but it means the model's "yes/no" output at 0.5 has low recall (24%). The tiers, not the yes/no flag, are what the team should use.
-- **A bug I found and fixed.** Customer IDs in the output file were the row numbers *after* the unknown rows were dropped, so they didn't match the original customer list. The pipeline now keeps the original row number, and the tier check above uses it.
+## Recommendations
 
-## What I'd improve next
+1. **Sort the call list by model score**, and choose the depth from the budget table. The top 20–30% delivers most of the sign-ups.
+2. **Set the cut-off from the bank's own call cost and deposit value** using the break-even rule, not a fixed percentage.
+3. **Call previous yes customers first, and use mobile numbers** wherever possible.
+4. **Cap repeat calls at about four per customer** in a campaign.
+5. **Retrain every campaign, and plan volumes around the rate environment.** The ranking held up over time; the overall response level didn't.
 
-- Add the cost of a call and the value of a deposit, so the cut-off is set where profit is highest rather than at a fixed percentile.
-- Compare against a tree-based model (e.g. gradient boosting) to see whether better ranking is worth the loss in explainability.
-- Split by time (train on earlier months, test on later ones), since economic conditions changed during the campaign.
+## Limitations and next steps
 
-## Tools
+- The dataset covers one bank in 2008–2010, so the levels won't transfer directly. The method (rank, choose depth by break-even, cap repeats) does.
+- No cost or revenue data, so the stopping rule is shown for a range of ratios rather than in dollars.
+- Next: calibrate probabilities on recent calls so the break-even rule uses current response levels, and test the call cap as an A/B experiment rather than inferring it from observational data.
 
-Python: pandas, scikit-learn, statsmodels, SciPy, matplotlib.
-
-## Run it yourself
+## Run it
 
 ```bash
 pip install -r requirements.txt
-# download bank-additional-full.csv from the UCI link above into data/
-python code.py
+# put bank-additional-full.csv from the UCI link above into data/
+jupyter notebook notebooks/      # run 01 → 02 → 03
+duckdb -c ".read sql/segment_profile.sql"   # optional: the SQL profile on its own
 ```
 
-Outputs go to `output/`: the charts, `analysis_report.txt` and `customer_recommendations.csv` (one row per test customer, with probability, tier and recommended action). The data file isn't stored in this repo.
+The data file is not stored in this repo.
 
-```
-code.py            full pipeline: exploration → feature selection → model → tiers
-data/              put the UCI CSV here
-output/            charts (report and CSV are generated when you run it)
-```
+Tools: Python (pandas, scikit-learn, statsmodels, matplotlib), SQL (DuckDB), Jupyter.
 
 Data: Moro, S., Rita, P. & Cortez, P. (2014). Bank Marketing. UCI Machine Learning Repository (CC BY 4.0).
+
+---
+
+*Started as a Master of Business Analytics assignment at Melbourne Business School (2026), then extended with the SQL profiling, model comparison, time-based validation and campaign strategy.*
