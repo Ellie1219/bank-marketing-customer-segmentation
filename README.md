@@ -1,75 +1,83 @@
-# bank-marketing-customer-segmentation
-A feature selection and customer segmentation pipeline that scores bank customers by their likelihood to subscribe to a term deposit — enabling smarter, more efficient marketing campaigns.
+# Who should the bank call? Scoring customers for a term-deposit campaign
 
-## 📌 Project Overview
-Banks collect extensive customer data but cannot afford to contact everyone. Cold-calling all customers wastes time and budget on people who are unlikely to subscribe. This project addresses that problem by building a logistic regression model that predicts each customer's subscription probability, then segments customers into four actionable tiers so marketing teams can prioritise outreach with confidence.
-The project uses the UCI [Bank Marketing Dataset](https://archive.ics.uci.edu/dataset/222/bank+marketing), which contains records from direct marketing campaigns run by a Portuguese bank.
+A Python pipeline that predicts how likely each bank customer is to open a term deposit, then sorts customers into four call-priority tiers a marketing team can act on.
 
-## ⚙️ Pipeline Overview
-The code is structured in two parts.
-### Part 1 — Exploratory Data Analysis
-- Dataset shape, column types, and missing value audit
-- Detection and reporting of "unknown" string values across categorical columns
-- Subscription success rate analysis across four variables: job, marital, education, and housing
-- Two visualisations:
-  - Horizontal bar chart: success rate by job category ![Customer Segmentation](output/plot1.png)
-  - Grouped bar chart: success rate by education level and housing loan status ![Customer Segmentation](output/plot2.png)
+## The business question
 
-### Part 2 — Feature Selection & Segmentation Pipeline
-**Step 1: Data Cleaning & Train/Test Split**
-- Rows with "unknown" values in job, marital, housing, or loan were removed
-- "duration" was excluded to prevent data leakage (it is measured after the call ends)
-- Stratified 80/20 train/test split preserves the original 11% positive-class ratio
+A Portuguese bank ran phone campaigns to sell term deposits. Only about 11% of the people it called said yes, so most calls were wasted. The question:
 
-**Step 2: Feature Selection (Training Data Only)**
-All selection decisions are made on the training set only, the test set is never seen during this process.
+> If the team can only make a limited number of calls, who should be at the top of the list, and how much better is that than calling at random?
 
-Numeric features — two-stage filter:
-1. Pearson correlation with target: features with |r| < 0.10 are dropped
-2. Multicollinearity check: if two features have |r| > 0.80 with each other, the one with weaker target correlation is dropped
+Data: the [UCI Bank Marketing dataset](https://archive.ics.uci.edu/dataset/222/bank+marketing), with 41,188 calls and 20 customer, campaign and economic fields.
 
-Categorical features:
-Chi-square test (p ≤ 0.05): only features with a statistically significant association with the target are kept
+## Results
 
-**Step 3: One-Hot Encoding**
-One-hot encoding was fitted on the training set only. The test set was then aligned to the same columns (unseen categories filled with 0), preventing any test data from influencing the encoding.
+Tested on 7,961 customers the model had never seen:
 
-**Step 4: Backward Selection**
-Starting with all post-encoding features, the pipeline iteratively removed the feature with the highest p-value from a logistic regression until all remaining features had p ≤ 0.05. This reduced the feature set to 19 final features.
-Final features: "pdays", "cons.price.idx", "nr.employed", plus 16 one-hot encoded dummies across job, default, contact, month, day_of_week, and poutcome.
+| Tier | Customers | Actually subscribed | Share of all subscribers | Calls per sale |
+|---|---|---|---|---|
+| High (top 10%) | 797 | **51%** | 45% | 2.0 |
+| Medium-High (next 15%) | 1,224 | 17% | 23% | 6.0 |
+| Medium-Low | 1,977 | 6% | 14% | 16.1 |
+| Low (bottom 50%) | 3,963 | 4% | 18% | 24.3 |
+| Everyone | 7,961 | 11% | 100% | 8.9 |
 
-**Step 5: Model Training & Evaluation**
-| Metric  | Baseline (48 features) | Final (19 features) | Δ |
-| ------------- | ------------- | ------------- | ------------- |
-| Accuracy | 0.9006 | 0.8989 | -0.0018 |
-| Precision | 0.6688 | 0.6345 | -0.0343 |
-| Recall | 0.2341 | 0.2419 | +0.0078 |
-| F1 | 0.3468 | 0.3503 | +0.0035 |
+- **Calling only the top 10% reaches 45% of all subscribers** with a tenth of the calls. About one in two calls converts, compared with one in nine when calling everyone.
+- **Calling the top 25% reaches 68% of subscribers** with a quarter of the calls.
+- The model separates likely and unlikely customers reasonably well (test AUC 0.80).
 
-The final model achieves nearly identical performance with 60% fewer features — a meaningful gain in simplicity, interpretability, and operational efficiency.
+![Subscription rate by tier](output/customer_segmentation.png)
 
-**Note on class imbalance**: Balancing techniques (SMOTE, class weights, etc.) were deliberately not applied. The goal is to rank customers by their true likelihood of subscribing, which requires predicted probabilities to reflect real-world class prevalence (~11% yes). Artificially balancing the classes would inflate predicted probabilities and make it harder to distinguish high-potential from medium-potential customers when tiering.
+## What I'd recommend to the marketing team
 
-## 🎯 Customer Segmentation — The Tier System
-Customers are segmented into four tiers based on their predicted subscription probability, using percentile-based thresholds calculated from the test set:
-| Tier  | Threshold | Recommended Action |
-| ------------- | ------------- | ------------- |
-| 🟢 High | Top 10% (≥ P90) | Call |
-| 🔵 Medium-High | P75 – P90 | Call if budget permits |
-| 🟡 Medium-Low | P50 – P75 | Lower priority |
-| 🔴 Low | Bottom 50% | Do Not Call |
+- **Tight budget:** call the High tier only. Each sale takes about 2 calls instead of 9.
+- **Normal budget:** add Medium-High. That captures two-thirds of the likely sign-ups with a quarter of the call list.
+- **Don't cold-call the bottom half.** It produces 18% of sign-ups but takes 50% of the calls. Use cheaper channels such as email for these customers.
+- **Who converts:** students (31%) and retirees (25%) subscribe far more often than blue-collar customers (7%). So do people who said yes to an earlier campaign. These are good segments to tailor the call script to.
 
-Percentile-based thresholds were chosen deliberately — because predicted probabilities cluster around the mean in an imbalanced dataset, fixed cutoffs (e.g. 0.5) would be meaningless. Percentiles guarantee a meaningful split regardless of the absolute probability scale.
-The pipeline outputs a customer_recommendations.csv file with each customer's predicted probability, tier assignment, and recommended action — ready to hand to a marketing team.
+![Subscription rate by job](output/plot1.png)
 
-## 💼 Business Value
-To illustrate the impact: in a bank with 10,000 new customers, this pipeline would direct the marketing team to call only ~1,000 customers in the High tier rather than all 10,000. In the test set, the High tier contained just 797 out of 7,961 customers (~10%) — a dramatic reduction in wasted outreach.
-The tiering system is also intentionally flexible. A manager can adjust which tiers receive calls based on available budget:
-- Tight budget → High tier only
-- More resources → extend to Medium-High
-- Threshold cutoffs can be tuned to match any campaign strategy
+## Approach
 
-This replaces subjective judgment ("who should we call?") with a transparent, data-driven framework.
+1. **Exploration and cleaning.** I audited the "unknown" values in every column and removed 1,385 rows with unknowns in job, marital status, housing or loan. I dropped call `duration` because it's only known *after* the call, so using it would leak the answer into the model.
+2. **Feature selection on training data only** (stratified 80/20 split):
+   - numeric features with weak correlation to the outcome (|r| < 0.10) were dropped, and so was the weaker feature of any highly correlated pair;
+   - categorical features were kept only if a chi-square test showed a real link to the outcome (p ≤ 0.05);
+   - backward selection on a logistic regression then cut the list from 48 to 19 features.
+3. **Model.** A logistic regression. With 19 features it performs almost the same as with all 48 (accuracy 0.899 vs 0.900, precision 0.63 vs 0.65), and it's much easier to explain to a marketing manager.
+4. **Tiers.** Customers are ranked by predicted probability and split at the 50th, 75th and 90th percentiles. I used percentiles rather than a fixed 0.5 cut-off because, with only 11% yes answers, almost nobody scores above 0.5.
+5. **Checking the tiers against what actually happened.** For each tier, I compared the prediction with the real outcome on the test set (the table above).
 
-### 🎓 Academic Context
-Built as a school project for the Master of Business Analytics program of Melbourne Business School, 2026. This project was developed with AI-assisted code generation, reflecting modern analytics workflows where the ability to effectively prompt, evaluate, and validate AI-generated output is itself a core skill.
+## What was hard
+
+- **Leakage.** The single strongest predictor in the raw data, call duration, can't be used: you don't know how long a call will last before you make it.
+- **Class imbalance.** I chose not to rebalance the classes (with SMOTE or class weights), so that predicted probabilities stay close to the real 11% rate. That keeps the ranking honest, but it means the model's "yes/no" output at 0.5 has low recall (24%). The tiers, not the yes/no flag, are what the team should use.
+- **A bug I found and fixed.** Customer IDs in the output file were the row numbers *after* the unknown rows were dropped, so they didn't match the original customer list. The pipeline now keeps the original row number, and the tier check above uses it.
+
+## What I'd improve next
+
+- Add the cost of a call and the value of a deposit, so the cut-off is set where profit is highest rather than at a fixed percentile.
+- Compare against a tree-based model (e.g. gradient boosting) to see whether better ranking is worth the loss in explainability.
+- Split by time (train on earlier months, test on later ones), since economic conditions changed during the campaign.
+
+## Tools
+
+Python: pandas, scikit-learn, statsmodels, SciPy, matplotlib.
+
+## Run it yourself
+
+```bash
+pip install -r requirements.txt
+# download bank-additional-full.csv from the UCI link above into data/
+python code.py
+```
+
+Outputs go to `output/`: the charts, `analysis_report.txt` and `customer_recommendations.csv` (one row per test customer, with probability, tier and recommended action). The data file isn't stored in this repo.
+
+```
+code.py            full pipeline: exploration → feature selection → model → tiers
+data/              put the UCI CSV here
+output/            charts (report and CSV are generated when you run it)
+```
+
+Data: Moro, S., Rita, P. & Cortez, P. (2014). Bank Marketing. UCI Machine Learning Repository (CC BY 4.0).

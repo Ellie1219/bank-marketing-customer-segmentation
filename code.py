@@ -5,6 +5,7 @@
 # PART 1 — Core Analysis
 # =============================================================================
 
+import os
 import warnings
 
 import matplotlib.patches as mpatches  # noqa: F401
@@ -15,10 +16,11 @@ import statsmodels.api as sm
 from scipy.stats import chi2_contingency
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import (accuracy_score, auc, f1_score, precision_score,
-                             recall_score, roc_curve)
+                             recall_score, roc_auc_score, roc_curve)
 from sklearn.model_selection import train_test_split
 
 warnings.filterwarnings("ignore")
+os.makedirs("output", exist_ok=True)
 
 
 # -----------------------------------------------------------------------------
@@ -26,7 +28,7 @@ warnings.filterwarnings("ignore")
 # -----------------------------------------------------------------------------
 
 # Load the dataset — semicolon-delimited CSV
-df_raw = pd.read_csv("bank-additional-full.csv", sep=";")
+df_raw = pd.read_csv("data/bank-additional-full.csv", sep=";")
 
 # Count rows and columns
 number_of_rows = df_raw.shape[0]
@@ -53,7 +55,10 @@ for col in text_columns:
 # df: cleaned copy used by Part 2 (unknowns removed in modelling columns).
 CLEAN_COLS = ["job", "marital", "housing", "loan"]
 df = df_raw.copy()
-df = df[~df[CLEAN_COLS].isin(["unknown"]).any(axis=1)].reset_index(drop=True)
+keep_mask = ~df[CLEAN_COLS].isin(["unknown"]).any(axis=1)
+# Row number in the original CSV, so recommendations can be traced back
+raw_row_id = df_raw.index[keep_mask].to_numpy()
+df = df[keep_mask].reset_index(drop=True)
 rows_removed = len(df_raw) - len(df)
 print(
     f"[INFO] Rows after dropping unknowns in {CLEAN_COLS}: "
@@ -174,10 +179,10 @@ for variable, results in analysis_results.items():
 print_and_save("\n" + "=" * 65)
 
 # Save all printed lines to the report file
-with open("analysis_report.txt", "w", encoding="utf-8") as report_file:
+with open("output/analysis_report.txt", "w", encoding="utf-8") as report_file:
     report_file.write("\n".join(report_lines))
 
-print("\n[INFO] Report saved to 'analysis_report.txt'")
+print("\n[INFO] Report saved to 'output/analysis_report.txt'")
 
 
 # -----------------------------------------------------------------------------
@@ -222,7 +227,7 @@ ax.set_ylabel("Job Category", fontsize=11)
 ax.set_xlim(0, job_data["success_rate"].max() * 1.18)
 ax.grid(True, axis="x", linestyle="--", alpha=0.45)
 plt.tight_layout()
-plt.savefig("plot1.png", dpi=150, bbox_inches="tight")
+plt.savefig("output/plot1.png", dpi=150, bbox_inches="tight")
 plt.show()
 
 
@@ -310,7 +315,7 @@ ax.set_xticklabels(education_levels, rotation=30, ha="right", fontsize=9)
 ax.legend(fontsize=10)
 ax.grid(True, axis="y", linestyle="--", alpha=0.45)
 plt.tight_layout()
-plt.savefig("plot2.png", dpi=150, bbox_inches="tight")
+plt.savefig("output/plot2.png", dpi=150, bbox_inches="tight")
 plt.show()
 
 
@@ -512,7 +517,7 @@ ax.set(title="ROC Curves — Baseline vs Final Model",
 ax.legend(fontsize=10, loc="lower right")
 ax.grid(True, ls="--", alpha=0.5)
 plt.tight_layout()
-plt.savefig("roc_curves.png", dpi=150, bbox_inches="tight")
+plt.savefig("output/roc_curves.png", dpi=150, bbox_inches="tight")
 plt.show()
 
 
@@ -536,47 +541,60 @@ tiers = pd.cut(
     labels=["Low", "Medium-Low", "Medium-High", "High"],
     right=False, )
 cust_df = pd.DataFrame({
-    "customer_id": X_te_raw.index, "predicted_probability": proba,
+    "customer_id": raw_row_id[X_te_raw.index],
+    "predicted_probability": proba,
+    "subscribed": y_te.to_numpy(),
     "recommended_action": np.where(proba
                                    >= call_threshold, "Call", "Do Not Call"),
     "tier": tiers,
 }).sort_values("predicted_probability", ascending=False).reset_index(drop=True)
 
-cust_df.to_csv("customer_recommendations.csv", index=False)
+cust_df.to_csv("output/customer_recommendations.csv", index=False)
 print(f"\n[CSV] {len(cust_df):,} rows -> 'customer_recommendations.csv'")
 print(cust_df.head(10).to_string(index=False))
 
 TIER_ORDER = ["High", "Medium-High", "Medium-Low", "Low"]
-TIER_COLORS = ["#16A34A", "#2563EB", "#F59E0B", "#DC2626"]
 
+# Check the tiers against what customers actually did in the test set
 tier_summary = (
     cust_df.groupby("tier", observed=True)
-    .agg(
-        n=("customer_id", "count"),
-        calls=("recommended_action", lambda x: (x == "Call").sum()), )
+    .agg(customers=("customer_id", "count"),
+         subscribers=("subscribed", "sum"))
     .reindex(TIER_ORDER)
     .reset_index())
-tier_summary["n"] = tier_summary["n"].fillna(0)
+tier_summary["subscription_rate"] = (
+    tier_summary["subscribers"] / tier_summary["customers"])
+tier_summary["share_of_all_subscribers"] = (
+    tier_summary["subscribers"] / tier_summary["subscribers"].sum())
+overall_rate = cust_df["subscribed"].mean()
+test_auc = roc_auc_score(cust_df["subscribed"], cust_df["predicted_probability"])
 
-# Bar graph on the number of customers of each group
-fig, ax1 = plt.subplots(figsize=(10, 6))
-seg_bars = ax1.bar(tier_summary["tier"], tier_summary["n"],
-                   color=TIER_COLORS, edgecolor="white", width=0.55,
-                   label="# Customers", zorder=2)
-for bar in seg_bars:
-    if bar.get_height() > 0:
-        ax1.text(bar.get_x() + bar.get_width() / 2, bar.get_height() + 40,
-                 f"{int(bar.get_height()):,}", ha="center", va="bottom",
-                 fontsize=10, fontweight="bold")
-ax1.set(xlabel="Customer Tier (Predicted Subscription Probability)",
-        ylabel="Number of Customers",
-        ylim=(0, tier_summary["n"].max() * 1.18))
-ax1.grid(True, axis="y", ls="--", alpha=0.4, zorder=1)
-ax1.legend(fontsize=10, loc="upper right")
-ax1.set_title("Customer Segmentation by Predicted Subscription Probability",
-              fontsize=13, fontweight="bold", pad=14)
+print("\n" + "=" * 65 + "\nTIER RESULTS ON THE TEST SET\n" + "=" * 65)
+print(tier_summary.to_string(index=False, float_format=lambda v: f"{v:.3f}"))
+print(f"  Average subscription rate: {overall_rate:.3f} | Test AUC: {test_auc:.3f}")
+
+fig, ax1 = plt.subplots(figsize=(9, 5))
+ax1.bar(tier_summary["tier"], tier_summary["subscription_rate"] * 100,
+        color="#257de0", width=0.55, zorder=2)
+for i, row in tier_summary.iterrows():
+    # keep labels clear of the average line
+    label_y = max(row["subscription_rate"] * 100 + 1, overall_rate * 100 + 1.5)
+    ax1.text(i, label_y,
+             f"{row['subscription_rate']:.0%} subscribed\n"
+             f"{int(row['customers']):,} customers",
+             ha="center", va="bottom", fontsize=9, color="#191919")
+ax1.axhline(overall_rate * 100, color="#666666", ls="--", lw=1.2, zorder=3)
+ax1.text(0.35, overall_rate * 100 - 0.8, f"average {overall_rate:.0%}",
+         ha="left", va="top", fontsize=9, color="#666666")
+ax1.set(xlabel="Customer tier (by predicted probability)",
+        ylabel="Actual subscription rate (%)",
+        ylim=(0, tier_summary["subscription_rate"].max() * 100 * 1.3))
+ax1.spines[["top", "right"]].set_visible(False)
+ax1.grid(True, axis="y", color="#eeeeee", zorder=1)
+ax1.set_title("Test set: how often each tier actually subscribed",
+              loc="left", fontsize=12)
 plt.tight_layout()
-plt.savefig("customer_segmentation.png", dpi=150, bbox_inches="tight")
+plt.savefig("output/customer_segmentation.png", dpi=150, bbox_inches="tight")
 plt.show()
 
 n_call = (cust_df["recommended_action"] == "Call").sum()
